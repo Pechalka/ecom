@@ -9,7 +9,7 @@
 |------|-----------|
 | Runtime | Node.js v23.x |
 | Пакетный менеджер | pnpm 10.32.1 (workspaces: `packages/*`) |
-| Backend | Express 4.18.2, один файл `packages/backend/src/server.js`, порт 5100, nodemon (dev) |
+| Backend | Express 5.3.0 (точная версия, Node ≥ 18; `async`-хендлеры — rejected promise ловятся Express 5 без обёрток), модули в `packages/backend/src/` (`server.js` — HTTP, `report.js` — отчёт и SQL, `fifo.js` — FIFO, `db.js`, `utils.js`), порт 5100, nodemon (dev) |
 | БД | SQLite через встроенный модуль `node:sqlite` (без доп. зависимостей), файл `packages/backend/data.db` |
 | Seed | `packages/backend/scripts/seed.js` — пересоздаёт схему и заливает тестовые данные из ТЗ |
 | Frontend | React 18.2.0, Bulma 1.0.4, Vite ^8.1.1, @vitejs/plugin-react, react-router-dom 7.18.0, порт 2100, proxy `/api` -> `http://localhost:5100` |
@@ -40,7 +40,15 @@ EXPIM/
       package.json
       data.db                  # создаётся seed-скриптом (не коммитить)
       scripts/seed.js          # схема БД + тестовые данные
-      src/server.js            # один файл: express + sqlite + FIFO-расчёты + роуты /api/*
+      src/server.js            # сборка приложения: express, JSON, роуты /api, error-middleware, listen
+      src/routes.js            # контроллеры (HTTP): разбор запроса → сервис → JSON + статус
+      src/service.js           # бизнес-логика: валидация, сценарии, getReport/getTestData, HttpError
+      src/repo.js              # работа с БД: весь SQL и транзакции
+      src/report.js            # чистые расчёты: buildSalesReport, summarize, buildStock
+      src/fifo.js              # computeFifo: себестоимость по партиям + остатки
+      src/errors.js            # HttpError(status, message)
+      src/db.js                # подключение SQLite (node:sqlite), getDb
+      src/utils.js             # round2
       test/logic.test.js       # автотесты бизнес-логики (node:test)
     client/
       package.json
@@ -49,10 +57,30 @@ EXPIM/
       src/
         main.jsx
         App.jsx                  # роутинг: /, /products, /test-data, навбар
-        ui.jsx                   # форматирование, fetch-обёртка, Field/Num
-        pages/HomePage.jsx       # / — аналитика (KPI, своды, остатки, продажи, расходы)
-        pages/ProductsPage.jsx   # /products — справочник товаров (добавить/удалить)
-        pages/TestDataPage.jsx   # /test-data — списки данных + добавление/удаление
+        api.js                   # fetch-обёртка + функции API (все URL бэкенда в одном месте)
+        lib/format.js            # форматирование денег/дат/процентов, platformLabel, todayIso, sumExpenses
+        hooks/useLoad.js         # загрузка данных: { data, loading, error, reload }
+        components/ui.jsx        # Field, Num, FormRow, ErrorBanner, DeleteButton (общее для всех страниц)
+        components/ExpensesTable.jsx  # блок «Расходы»: заголовок + таблица с итогами (общая для HomePage и TestDataPage, hint опционален)
+        pages/                   # страницы только грузят данные и компонуют блоки; блоки рисуют свой заголовок секции (h2) и подсказку
+          HomePage/              # / — аналитика: страница только грузит отчёт и компонует блоки
+            HomePage.jsx
+            PeriodPicker.jsx      # период + пресеты («За день» / «За месяц» / «Всё время»)
+            KpiCards.jsx          # KPI-карточки
+            ByProductTable.jsx    # свод по товарам
+            ByPlatformTable.jsx   # свод по площадкам
+            StockTable.jsx        # остатки и их стоимость (FIFO)
+            SalesTable.jsx        # продажи с раскрываемой детализацией FIFO/расходов
+          TestDataPage/          # /test-data — данные: списки, формы, удаление/очистка
+            TestDataPage.jsx
+            PurchasesTable.jsx    # таблица поступлений с итогом
+            SalesListTable.jsx    # таблица продаж с итогом
+            PurchaseForm.jsx      # форма добавления поступления
+            SaleForm.jsx          # форма добавления продажи
+          ProductsPage/          # /products — справочник товаров
+            ProductsPage.jsx
+            ProductForm.jsx       # форма добавления товара
+```
 ```
 
 ## Запуск
@@ -110,7 +138,7 @@ Docker-файлы лежат в `deploy/`; контекст сборки в `dep
 ```mermaid
 flowchart LR
     user["Пользователь"] --> ui["Frontend: React SPA<br/>/ · /products · /test-data"]
-    ui -->|"REST /api/*"| api["Backend: Express<br/>CRUD, валидация, /api/report"]
+    ui -->|"REST /api/*"| api["Backend: Express<br/>CRUD, валидация, /api/report, /api/test-data"]
     api --> calc["Слой расчётов<br/>FIFO, остатки, KPI, маржа"]
     api --> db[("SQLite: products, product_marketplace_ids,<br/>purchases, sales, expenses")]
     calc --> db
@@ -142,7 +170,7 @@ flowchart LR
 - FIFO считается на чтение из партий (не хранится): «данные задним числом» и правки пересчитываются автоматически; для прототипа объёмов достаточно, при росте — материализация остатков.
 - Площадка хранится в продаже строкой (продажа всегда на одной площадке), а разные ID товаров вынесены в `product_marketplace_ids`.
 - Расходы привязаны к продаже (`sale_id`) по ТЗ; дубли полей `product_id`/`marketplace` упрощают отчётные запросы.
-- SQLite + один Express-файл и React/Vite — минимум зависимостей и локальный запуск; DDL отделён, при росте переносится на PostgreSQL.
+- SQLite + один Express-файл и React/Vite — минимум зависимостей и локальный запуск; вся работа с БД изолирована в `db.js`/`repo.js`, при росте переносится на PostgreSQL заменой только этого слоя (сервис и роуты уже на `async/await`).
 
 ## БД
 
@@ -263,7 +291,7 @@ erDiagram
 
 ## SQL для отчётности
 
-Отчётный запрос `SALES_REPORT_SQL` в `src/server.js`: продажи + товар + расходы (LEFT JOIN), выручка и расходы считаются в SQL, далее к ним добавляется FIFO-себестоимость:
+Отчётный запрос `SALES_REPORT_SQL` в `src/report.js`: продажи + товар + расходы (LEFT JOIN), выручка и расходы считаются в SQL, далее к ним добавляется FIFO-себестоимость:
 
 ```sql
 SELECT s.id, s.date, s.marketplace, s.product_id, p.name AS product,
@@ -282,7 +310,8 @@ ORDER BY s.date, s.id;
 
 ## API
 
-- `GET /api/report?from=&to=` — всё для страницы аналитики: `period`, `range` (минимум/максимум дат всех операций — для пресетов периода), `kpi`, `byProduct`, `byPlatform`, `stock`, `purchases`, `sales` (с FIFO-слоями, расходами, прибылью, маржой), `expenses`, `products`. Без `from`/`to` возвращает все данные (используется на `/test-data`).
+- `GET /api/report?from=&to=` — аналитика для главной (`/`): `period`, `range` (минимум/максимум дат всех операций — для пресетов периода), `kpi`, `byProduct`, `byPlatform`, `stock`, `sales` (с FIFO-слоями, расходами, прибылью, маржой), `expenses` (за период). Без `from`/`to` — все данные.
+- `GET /api/test-data` — данные для страницы `/test-data`: `products` (`[{ id, name }]`), `purchases` (поступления с `id` и `amount`), `sales` (лёгкие строки: `id`, `date`, `marketplace`, `productId`, `product`, `qty`, `unitPrice`, `revenue` — без FIFO/расходов/прибыли), `expenses` (строки расходов с `id` и `total`).
 - `POST /api/purchases` — `{ date, productId, qty, unitPrice }`.
 - `POST /api/sales` — `{ date, marketplace, productId, qty, unitPrice, commission?, logistics?, advertising? }` (пустые расходы = 0).
 - `GET /api/products` — `{ products: [{ id, name }] }`.
@@ -291,15 +320,17 @@ ORDER BY s.date, s.id;
 - `DELETE /api/purchases/:id` — удалить поступление (404, если нет).
 - `DELETE /api/sales/:id` — удалить продажу вместе с её расходами (404, если нет).
 - `DELETE /api/expenses/:id` — удалить строку расходов (продажа остаётся; 404, если нет).
+- `DELETE /api/test-data` — очистить все операции (расходы, продажи, поступления) для тестирования; справочник товаров остаётся, `id` новых записей начинаются с 1.
 - `GET /api/ping` — проверка связи.
 
 ## Принятые технические решения
 
 - Структура и стек взяты из референса `find-work-prod`: pnpm workspaces, два пакета `backend` и `client`.
-- Бэкенд — один файл `server.js`; SQLite через встроенный `node:sqlite`, без внешних зависимостей.
+- Бэкенд разделён по слоям: `server.js` (сборка express + единый error-middleware) → `routes.js` (контроллеры: разбор запроса и HTTP-статус, `async`) → `service.js` (валидация и бизнес-сценарии, бросает `HttpError`, `async/await`) → `repo.js` (весь SQL и транзакции, синхронный) + чистые расчёты `report.js` и `fifo.js`; `db.js` — подключение БД, `utils.js` — утилиты. SQLite через встроенный `node:sqlite`, без внешних зависимостей.
+- Express 5.3.0 (точная версия в `package.json`, без `^` — обновления не приезжают неожиданно): rejected promise из `async`-хендлеров сам уходит в error-middleware, обёртки над контроллерами не нужны. `service`/`routes` переведены на `async/await` при синхронном `repo`: `await` синхронных значений работает как обычно, а переезд на PostgreSQL (асинхронный драйвер) сведётся к замене только слоя БД (`db.js` + `repo.js`, плюс `seed`/`docker-compose`) — сервис, роуты, расчёты и клиент не меняются.
 - Seed вынесен в отдельный скрипт (`pnpm seed`); тесты — на встроенном `node:test` без БД (чистые функции FIFO/сводов).
 - UI: три страницы.
   - `/` («Аналитика», `HomePage.jsx`) — только просмотр: период (даты + пресеты «За день» / «За месяц» / «Всё время» от последней даты с данными; по умолчанию выбран «За месяц») → KPI → по товарам → по площадкам → остатки → продажи (с раскрываемой детализацией FIFO/расходов) → расходы.
   - `/products` («Товары», `ProductsPage.jsx`) — справочник товаров: список, форма добавления по названию, удаление (используемый в операциях товар удалить нельзя — 409).
-  - `/test-data` («Тестовые данные», `TestDataPage.jsx`) — входные данные: списки поступлений, продаж и расходов, формы добавления поступления/продажи (расходы — вместе с продажей) и удаление строк. После любых изменений список перезагружается из `GET /api/report`.
+  - `/test-data` («Тестовые данные», `TestDataPage.jsx`) — входные данные: списки поступлений, продаж и расходов, формы добавления поступления/продажи (расходы — вместе с продажей), удаление строк и кнопка «Удалить все данные» (очищает все операции, товары остаются). После любых изменений список перезагружается из `GET /api/test-data`.
   - `/admin` редиректит на `/`; в навбаре ссылки «Аналитика», «Товары», «Тестовые данные».

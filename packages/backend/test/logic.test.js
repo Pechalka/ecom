@@ -1,7 +1,8 @@
 // Автотесты ключевой бизнес-логики на данных из ТЗ: FIFO, остатки, прибыль/маржа.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { computeFifo, buildSalesReport, summarize } from '../src/server.js';
+import { computeFifo } from '../src/fifo.js';
+import { buildSalesReport, summarize } from '../src/report.js';
 
 const purchases = [
   { id: 1, date: '2025-12-01', product_id: 1, qty: 1, unit_price: 800 },
@@ -69,4 +70,55 @@ test('Прибыль, маржинальность и своды по товар
   assert.deepEqual(byPlatform.find((p) => p.marketplace === 'wb'), {
     marketplace: 'wb', revenue: 1500, cogs: 1000, expenses: 300, profit: 200, margin: 13.33,
   });
+});
+
+test('FIFO: продажа 7 шт из партий 5×800 и 5×1000', () => {
+  const p = [
+    { id: 1, date: '2025-12-01', product_id: 1, qty: 5, unit_price: 800 },
+    { id: 2, date: '2025-12-02', product_id: 1, qty: 5, unit_price: 1000 },
+  ];
+  const s = [
+    { id: 1, date: '2025-12-03', marketplace: 'ozon', product_id: 1, product: 'Товар А', qty: 7, unit_price: 1500, commission: 0, logistics: 0, advertising: 0 },
+  ];
+  const fifo = computeFifo(p, s);
+
+  // 5 шт × 800 + 2 шт × 1000 = 6000
+  assert.equal(fifo.saleCogs.get(1).cogs, 6000);
+  assert.deepEqual(
+    fifo.saleCogs.get(1).layers.map((l) => [l.qty, l.unitPrice, l.amount]),
+    [
+      [5, 800, 4000],
+      [2, 1000, 2000],
+    ],
+  );
+  // Остаток: 3 шт по 1000
+  assert.deepEqual(fifo.stock.get(1), { productId: 1, qty: 3, value: 3000 });
+
+  // Выручка 10500, прибыль 4500, маржа 42.86%
+  const [row] = buildSalesReport(s, fifo);
+  assert.deepEqual([row.revenue, row.cogs, row.profit, row.margin], [10500, 6000, 4500, 42.86]);
+});
+
+test('FIFO: продажа 7 шт из трёх партий 5×800, 5×1000, 5×900 — берутся две первые', () => {
+  const p = [
+    { id: 1, date: '2025-12-01', product_id: 1, qty: 5, unit_price: 800 },
+    { id: 2, date: '2025-12-02', product_id: 1, qty: 5, unit_price: 1000 },
+    { id: 3, date: '2025-12-03', product_id: 1, qty: 5, unit_price: 900 },
+  ];
+  const s = [
+    { id: 1, date: '2025-12-04', marketplace: 'ozon', product_id: 1, product: 'Товар А', qty: 7, unit_price: 1500, commission: 0, logistics: 0, advertising: 0 },
+  ];
+  const { saleCogs, stock } = computeFifo(p, s);
+
+  // 5 шт × 800 + 2 шт × 1000 = 6000; партия 5×900 не тронута
+  assert.equal(saleCogs.get(1).cogs, 6000);
+  assert.deepEqual(
+    saleCogs.get(1).layers.map((l) => [l.qty, l.unitPrice, l.amount]),
+    [
+      [5, 800, 4000],
+      [2, 1000, 2000],
+    ],
+  );
+  // Остаток: 3 шт × 1000 + 5 шт × 900 = 7500
+  assert.deepEqual(stock.get(1), { productId: 1, qty: 8, value: 7500 });
 });
