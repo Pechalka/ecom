@@ -14,10 +14,14 @@ const app = express();
 app.use(express.json());
 app.use('/api', routes);
 
-// Единый обработчик ошибок: сервис бросает HttpError(status), остальное — 500.
+// Единый обработчик ошибок: сервис бросает HttpError(status) — отдаём его текст клиенту;
+// неожиданные ошибки (500) логируем и не раскрываем внутренние детали.
 app.use((err, req, res, _next) => {
   const status = err.status ?? 500;
-  if (status >= 500) console.error(`[api] ${req.method} ${req.originalUrl}:`, err);
+  if (status >= 500) {
+    console.error(`[api] ${req.method} ${req.originalUrl}:`, err);
+    return res.status(500).json({ error: 'Внутренняя ошибка сервера' });
+  }
   res.status(status).json({ error: err.message });
 });
 

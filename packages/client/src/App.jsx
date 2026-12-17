@@ -1,7 +1,7 @@
 import { Navigate, NavLink, Route, Routes } from 'react-router-dom';
-import HomePage from './pages/HomePage.jsx';
-import ProductsPage from './pages/ProductsPage.jsx';
-import TestDataPage from './pages/TestDataPage.jsx';
+import HomePage from './pages/HomePage/HomePage.jsx';
+import ProductsPage from './pages/ProductsPage/ProductsPage.jsx';
+import TestDataPage from './pages/TestDataPage/TestDataPage.jsx';
 
 const App = () => (
   <div>

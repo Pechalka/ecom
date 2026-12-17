@@ -57,10 +57,30 @@ EXPIM/
       src/
         main.jsx
         App.jsx                  # роутинг: /, /products, /test-data, навбар
-        ui.jsx                   # форматирование, fetch-обёртка, Field/Num
-        pages/HomePage.jsx       # / — аналитика (KPI, своды, остатки, продажи, расходы)
-        pages/ProductsPage.jsx   # /products — справочник товаров (добавить/удалить)
-        pages/TestDataPage.jsx   # /test-data — списки данных + добавление/удаление
+        api.js                   # fetch-обёртка + функции API (все URL бэкенда в одном месте)
+        lib/format.js            # форматирование денег/дат/процентов, platformLabel, todayIso, sumExpenses
+        hooks/useLoad.js         # загрузка данных: { data, loading, error, reload }
+        components/ui.jsx        # Field, Num, FormRow, ErrorBanner, DeleteButton (общее для всех страниц)
+        components/ExpensesTable.jsx  # блок «Расходы»: заголовок + таблица с итогами (общая для HomePage и TestDataPage, hint опционален)
+        pages/                   # страницы только грузят данные и компонуют блоки; блоки рисуют свой заголовок секции (h2) и подсказку
+          HomePage/              # / — аналитика: страница только грузит отчёт и компонует блоки
+            HomePage.jsx
+            PeriodPicker.jsx      # период + пресеты («За день» / «За месяц» / «Всё время»)
+            KpiCards.jsx          # KPI-карточки
+            ByProductTable.jsx    # свод по товарам
+            ByPlatformTable.jsx   # свод по площадкам
+            StockTable.jsx        # остатки и их стоимость (FIFO)
+            SalesTable.jsx        # продажи с раскрываемой детализацией FIFO/расходов
+          TestDataPage/          # /test-data — данные: списки, формы, удаление/очистка
+            TestDataPage.jsx
+            PurchasesTable.jsx    # таблица поступлений с итогом
+            SalesListTable.jsx    # таблица продаж с итогом
+            PurchaseForm.jsx      # форма добавления поступления
+            SaleForm.jsx          # форма добавления продажи
+          ProductsPage/          # /products — справочник товаров
+            ProductsPage.jsx
+            ProductForm.jsx       # форма добавления товара
+```
 ```
 
 ## Запуск

@@ -7,6 +7,10 @@ import * as repo from './repo.js';
 
 const PLATFORMS = ['ozon', 'wb'];
 
+// Хелперы валидации: название само объясняет правило, условия читаются по смыслу.
+const isPositiveInt = (n) => Number.isInteger(n) && n > 0;
+const isNonNegative = (n) => Number.isFinite(n) && n >= 0;
+
 // ---------- Товары ----------
 
 export const listProducts = async () => repo.listProducts();
@@ -38,7 +42,7 @@ export const createPurchase = async (body) => {
   const pid = Number(productId);
   const q = Number(qty);
   const price = Number(unitPrice);
-  if (!date || !Number.isInteger(pid) || pid <= 0 || !Number.isInteger(q) || q <= 0 || !Number.isFinite(price) || price < 0) {
+  if (!date || !isPositiveInt(pid) || !isPositiveInt(q) || !isNonNegative(price)) {
     throw new HttpError(400, 'Нужны поля: date, productId, qty (>0), unitPrice (>=0)');
   }
   return { id: await repo.insertPurchase({ date: String(date), productId: pid, qty: q, unitPrice: price }) };
@@ -59,16 +63,7 @@ export const createSale = async (body) => {
   const commission = Number(b.commission ?? 0) || 0;
   const logistics = Number(b.logistics ?? 0) || 0;
   const advertising = Number(b.advertising ?? 0) || 0;
-  if (
-    !b.date ||
-    !PLATFORMS.includes(b.marketplace) ||
-    !Number.isInteger(pid) ||
-    pid <= 0 ||
-    !Number.isInteger(q) ||
-    q <= 0 ||
-    !Number.isFinite(price) ||
-    price < 0
-  ) {
+  if (!b.date || !PLATFORMS.includes(b.marketplace) || !isPositiveInt(pid) || !isPositiveInt(q) || !isNonNegative(price)) {
     throw new HttpError(400, 'Нужны поля: date, marketplace (ozon|wb), productId, qty (>0), unitPrice (>=0)');
   }
   const id = await repo.insertSaleWithExpenses({
