@@ -9,7 +9,7 @@
 |------|-----------|
 | Runtime | Node.js v23.x |
 | Пакетный менеджер | pnpm 10.32.1 (workspaces: `packages/*`) |
-| Backend | Express 4.18.2, один файл `packages/backend/src/server.js`, порт 5100, nodemon (dev) |
+| Backend | Express 4.18.2, модули в `packages/backend/src/` (`server.js` — HTTP, `report.js` — отчёт и SQL, `fifo.js` — FIFO, `db.js`, `utils.js`), порт 5100, nodemon (dev) |
 | БД | SQLite через встроенный модуль `node:sqlite` (без доп. зависимостей), файл `packages/backend/data.db` |
 | Seed | `packages/backend/scripts/seed.js` — пересоздаёт схему и заливает тестовые данные из ТЗ |
 | Frontend | React 18.2.0, Bulma 1.0.4, Vite ^8.1.1, @vitejs/plugin-react, react-router-dom 7.18.0, порт 2100, proxy `/api` -> `http://localhost:5100` |
@@ -40,7 +40,11 @@ EXPIM/
       package.json
       data.db                  # создаётся seed-скриптом (не коммитить)
       scripts/seed.js          # схема БД + тестовые данные
-      src/server.js            # один файл: express + sqlite + FIFO-расчёты + роуты /api/*
+      src/server.js            # express: роуты /api/* + listen (статику раздаёт nginx)
+      src/report.js            # SQL и выборки, buildSalesReport, summarize, getReport (аналитика), getTestData
+      src/fifo.js              # computeFifo: себестоимость по партиям + остатки
+      src/db.js                # подключение SQLite (node:sqlite), getDb
+      src/utils.js             # round2
       test/logic.test.js       # автотесты бизнес-логики (node:test)
     client/
       package.json
@@ -110,7 +114,7 @@ Docker-файлы лежат в `deploy/`; контекст сборки в `dep
 ```mermaid
 flowchart LR
     user["Пользователь"] --> ui["Frontend: React SPA<br/>/ · /products · /test-data"]
-    ui -->|"REST /api/*"| api["Backend: Express<br/>CRUD, валидация, /api/report"]
+    ui -->|"REST /api/*"| api["Backend: Express<br/>CRUD, валидация, /api/report, /api/test-data"]
     api --> calc["Слой расчётов<br/>FIFO, остатки, KPI, маржа"]
     api --> db[("SQLite: products, product_marketplace_ids,<br/>purchases, sales, expenses")]
     calc --> db
@@ -263,7 +267,7 @@ erDiagram
 
 ## SQL для отчётности
 
-Отчётный запрос `SALES_REPORT_SQL` в `src/server.js`: продажи + товар + расходы (LEFT JOIN), выручка и расходы считаются в SQL, далее к ним добавляется FIFO-себестоимость:
+Отчётный запрос `SALES_REPORT_SQL` в `src/report.js`: продажи + товар + расходы (LEFT JOIN), выручка и расходы считаются в SQL, далее к ним добавляется FIFO-себестоимость:
 
 ```sql
 SELECT s.id, s.date, s.marketplace, s.product_id, p.name AS product,
@@ -282,7 +286,8 @@ ORDER BY s.date, s.id;
 
 ## API
 
-- `GET /api/report?from=&to=` — всё для страницы аналитики: `period`, `range` (минимум/максимум дат всех операций — для пресетов периода), `kpi`, `byProduct`, `byPlatform`, `stock`, `purchases`, `sales` (с FIFO-слоями, расходами, прибылью, маржой), `expenses`, `products`. Без `from`/`to` возвращает все данные (используется на `/test-data`).
+- `GET /api/report?from=&to=` — аналитика для главной (`/`): `period`, `range` (минимум/максимум дат всех операций — для пресетов периода), `kpi`, `byProduct`, `byPlatform`, `stock`, `sales` (с FIFO-слоями, расходами, прибылью, маржой), `expenses` (за период). Без `from`/`to` — все данные.
+- `GET /api/test-data` — данные для страницы `/test-data`: `products` (`[{ id, name }]`), `purchases` (поступления с `id` и `amount`), `sales` (лёгкие строки: `id`, `date`, `marketplace`, `productId`, `product`, `qty`, `unitPrice`, `revenue` — без FIFO/расходов/прибыли), `expenses` (строки расходов с `id` и `total`).
 - `POST /api/purchases` — `{ date, productId, qty, unitPrice }`.
 - `POST /api/sales` — `{ date, marketplace, productId, qty, unitPrice, commission?, logistics?, advertising? }` (пустые расходы = 0).
 - `GET /api/products` — `{ products: [{ id, name }] }`.
@@ -296,10 +301,10 @@ ORDER BY s.date, s.id;
 ## Принятые технические решения
 
 - Структура и стек взяты из референса `find-work-prod`: pnpm workspaces, два пакета `backend` и `client`.
-- Бэкенд — один файл `server.js`; SQLite через встроенный `node:sqlite`, без внешних зависимостей.
+- Бэкенд разделён на небольшие модули (`server.js` — HTTP, `report.js` — отчёт и SQL, `fifo.js` — FIFO, `db.js` — подключение БД, `utils.js` — утилиты); SQLite через встроенный `node:sqlite`, без внешних зависимостей.
 - Seed вынесен в отдельный скрипт (`pnpm seed`); тесты — на встроенном `node:test` без БД (чистые функции FIFO/сводов).
 - UI: три страницы.
   - `/` («Аналитика», `HomePage.jsx`) — только просмотр: период (даты + пресеты «За день» / «За месяц» / «Всё время» от последней даты с данными; по умолчанию выбран «За месяц») → KPI → по товарам → по площадкам → остатки → продажи (с раскрываемой детализацией FIFO/расходов) → расходы.
   - `/products` («Товары», `ProductsPage.jsx`) — справочник товаров: список, форма добавления по названию, удаление (используемый в операциях товар удалить нельзя — 409).
-  - `/test-data` («Тестовые данные», `TestDataPage.jsx`) — входные данные: списки поступлений, продаж и расходов, формы добавления поступления/продажи (расходы — вместе с продажей) и удаление строк. После любых изменений список перезагружается из `GET /api/report`.
+  - `/test-data` («Тестовые данные», `TestDataPage.jsx`) — входные данные: списки поступлений, продаж и расходов, формы добавления поступления/продажи (расходы — вместе с продажей) и удаление строк. После любых изменений список перезагружается из `GET /api/test-data`.
   - `/admin` редиректит на `/`; в навбаре ссылки «Аналитика», «Товары», «Тестовые данные».

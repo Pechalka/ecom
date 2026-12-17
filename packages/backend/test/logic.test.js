@@ -1,7 +1,8 @@
 // Автотесты ключевой бизнес-логики на данных из ТЗ: FIFO, остатки, прибыль/маржа.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { computeFifo, buildSalesReport, summarize } from '../src/server.js';
+import { computeFifo } from '../src/fifo.js';
+import { buildSalesReport, summarize } from '../src/report.js';
 
 const purchases = [
   { id: 1, date: '2025-12-01', product_id: 1, qty: 1, unit_price: 800 },

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Field, Num, fmtDate, fmtMoney, platformLabel, request, todayIso } from '../ui.jsx';
 
 const TestDataPage = () => {
-  const [report, setReport] = useState(null);
+  const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [actionError, setActionError] = useState(null);
@@ -26,9 +26,9 @@ const TestDataPage = () => {
     setLoading(true);
     (async () => {
       try {
-        const payload = await request('/api/report');
+        const payload = await request('/api/test-data');
         if (!active) return;
-        setReport(payload);
+        setData(payload);
         setError(null);
       } catch (e) {
         if (active) setError(e.message);
@@ -112,7 +112,7 @@ const TestDataPage = () => {
     }
   };
 
-  if (loading && !report) {
+  if (loading && !data) {
     return (
       <section>
         <h1 className="title">Тестовые данные</h1>
@@ -121,7 +121,7 @@ const TestDataPage = () => {
     );
   }
 
-  if (error && !report) {
+  if (error && !data) {
     return (
       <section>
         <h1 className="title">Тестовые данные</h1>
@@ -130,7 +130,7 @@ const TestDataPage = () => {
     );
   }
 
-  const { purchases, sales, expenses, products } = report;
+  const { purchases, sales, expenses, products } = data;
   const purchasesTotal = purchases.reduce((sum, r) => sum + r.amount, 0);
   const salesTotal = sales.reduce((sum, r) => sum + r.revenue, 0);
   const expenseTotals = expenses.reduce(
