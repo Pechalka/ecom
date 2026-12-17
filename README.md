@@ -25,7 +25,7 @@ pnpm dev:client    # http://localhost:2100 (Vite, proxy /api -> 5100)
 ## Деплой (Docker)
 
 ```bash
-git clone <repo-url> /opt/expim && cd /opt/expim
+git clone https://github.com/Pechalka/ecom /opt/expim && cd /opt/expim
 docker compose -f deploy/docker-compose.yml up -d --build   # собирает backend и nginx-фронт; первый запуск сам засидит БД
 ```
 

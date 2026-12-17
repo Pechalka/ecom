@@ -80,7 +80,7 @@ flowchart LR
 
 ```bash
 # на сервере (один раз)
-git clone <repo-url> /opt/expim && cd /opt/expim
+git clone https://github.com/Pechalka/ecom /opt/expim && cd /opt/expim
 docker compose -f deploy/docker-compose.yml up -d --build   # собирает оба образа и поднимает контейнеры; первый старт сам засидит БД
 docker compose -f deploy/docker-compose.yml ps
 curl -s http://localhost/api/report | head -c 200
