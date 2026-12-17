@@ -1,0 +1,16 @@
+{
+  "name": "expim",
+  "version": "1.0.0",
+  "description": "EXPIM — прототип внутренней системы управленческой аналитики",
+  "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:backend": "pnpm --filter backend start",
+    "dev:client": "pnpm --filter client dev",
+    "seed": "pnpm --filter backend seed",
+    "test": "pnpm --filter backend test"
+  },
+  "packageManager": "pnpm@10.32.1"
+}

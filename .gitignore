@@ -1,0 +1,3 @@
+node_modules/
+packages/client/dist/
+packages/backend/data.db

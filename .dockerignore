@@ -1,0 +1,7 @@
+node_modules
+packages/*/node_modules
+packages/client/dist
+packages/backend/data.db
+.git
+*.md
+docs
