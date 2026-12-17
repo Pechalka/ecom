@@ -9,7 +9,7 @@
 |------|-----------|
 | Runtime | Node.js v23.x |
 | Пакетный менеджер | pnpm 10.32.1 (workspaces: `packages/*`) |
-| Backend | Express 4.18.2, модули в `packages/backend/src/` (`server.js` — HTTP, `report.js` — отчёт и SQL, `fifo.js` — FIFO, `db.js`, `utils.js`), порт 5100, nodemon (dev) |
+| Backend | Express 5.3.0 (точная версия, Node ≥ 18; `async`-хендлеры — rejected promise ловятся Express 5 без обёрток), модули в `packages/backend/src/` (`server.js` — HTTP, `report.js` — отчёт и SQL, `fifo.js` — FIFO, `db.js`, `utils.js`), порт 5100, nodemon (dev) |
 | БД | SQLite через встроенный модуль `node:sqlite` (без доп. зависимостей), файл `packages/backend/data.db` |
 | Seed | `packages/backend/scripts/seed.js` — пересоздаёт схему и заливает тестовые данные из ТЗ |
 | Frontend | React 18.2.0, Bulma 1.0.4, Vite ^8.1.1, @vitejs/plugin-react, react-router-dom 7.18.0, порт 2100, proxy `/api` -> `http://localhost:5100` |
@@ -40,9 +40,13 @@ EXPIM/
       package.json
       data.db                  # создаётся seed-скриптом (не коммитить)
       scripts/seed.js          # схема БД + тестовые данные
-      src/server.js            # express: роуты /api/* + listen (статику раздаёт nginx)
-      src/report.js            # SQL и выборки, buildSalesReport, summarize, getReport (аналитика), getTestData
+      src/server.js            # сборка приложения: express, JSON, роуты /api, error-middleware, listen
+      src/routes.js            # контроллеры (HTTP): разбор запроса → сервис → JSON + статус
+      src/service.js           # бизнес-логика: валидация, сценарии, getReport/getTestData, HttpError
+      src/repo.js              # работа с БД: весь SQL и транзакции
+      src/report.js            # чистые расчёты: buildSalesReport, summarize, buildStock
       src/fifo.js              # computeFifo: себестоимость по партиям + остатки
+      src/errors.js            # HttpError(status, message)
       src/db.js                # подключение SQLite (node:sqlite), getDb
       src/utils.js             # round2
       test/logic.test.js       # автотесты бизнес-логики (node:test)
@@ -146,7 +150,7 @@ flowchart LR
 - FIFO считается на чтение из партий (не хранится): «данные задним числом» и правки пересчитываются автоматически; для прототипа объёмов достаточно, при росте — материализация остатков.
 - Площадка хранится в продаже строкой (продажа всегда на одной площадке), а разные ID товаров вынесены в `product_marketplace_ids`.
 - Расходы привязаны к продаже (`sale_id`) по ТЗ; дубли полей `product_id`/`marketplace` упрощают отчётные запросы.
-- SQLite + один Express-файл и React/Vite — минимум зависимостей и локальный запуск; DDL отделён, при росте переносится на PostgreSQL.
+- SQLite + один Express-файл и React/Vite — минимум зависимостей и локальный запуск; вся работа с БД изолирована в `db.js`/`repo.js`, при росте переносится на PostgreSQL заменой только этого слоя (сервис и роуты уже на `async/await`).
 
 ## БД
 
@@ -296,15 +300,17 @@ ORDER BY s.date, s.id;
 - `DELETE /api/purchases/:id` — удалить поступление (404, если нет).
 - `DELETE /api/sales/:id` — удалить продажу вместе с её расходами (404, если нет).
 - `DELETE /api/expenses/:id` — удалить строку расходов (продажа остаётся; 404, если нет).
+- `DELETE /api/test-data` — очистить все операции (расходы, продажи, поступления) для тестирования; справочник товаров остаётся, `id` новых записей начинаются с 1.
 - `GET /api/ping` — проверка связи.
 
 ## Принятые технические решения
 
 - Структура и стек взяты из референса `find-work-prod`: pnpm workspaces, два пакета `backend` и `client`.
-- Бэкенд разделён на небольшие модули (`server.js` — HTTP, `report.js` — отчёт и SQL, `fifo.js` — FIFO, `db.js` — подключение БД, `utils.js` — утилиты); SQLite через встроенный `node:sqlite`, без внешних зависимостей.
+- Бэкенд разделён по слоям: `server.js` (сборка express + единый error-middleware) → `routes.js` (контроллеры: разбор запроса и HTTP-статус, `async`) → `service.js` (валидация и бизнес-сценарии, бросает `HttpError`, `async/await`) → `repo.js` (весь SQL и транзакции, синхронный) + чистые расчёты `report.js` и `fifo.js`; `db.js` — подключение БД, `utils.js` — утилиты. SQLite через встроенный `node:sqlite`, без внешних зависимостей.
+- Express 5.3.0 (точная версия в `package.json`, без `^` — обновления не приезжают неожиданно): rejected promise из `async`-хендлеров сам уходит в error-middleware, обёртки над контроллерами не нужны. `service`/`routes` переведены на `async/await` при синхронном `repo`: `await` синхронных значений работает как обычно, а переезд на PostgreSQL (асинхронный драйвер) сведётся к замене только слоя БД (`db.js` + `repo.js`, плюс `seed`/`docker-compose`) — сервис, роуты, расчёты и клиент не меняются.
 - Seed вынесен в отдельный скрипт (`pnpm seed`); тесты — на встроенном `node:test` без БД (чистые функции FIFO/сводов).
 - UI: три страницы.
   - `/` («Аналитика», `HomePage.jsx`) — только просмотр: период (даты + пресеты «За день» / «За месяц» / «Всё время» от последней даты с данными; по умолчанию выбран «За месяц») → KPI → по товарам → по площадкам → остатки → продажи (с раскрываемой детализацией FIFO/расходов) → расходы.
   - `/products` («Товары», `ProductsPage.jsx`) — справочник товаров: список, форма добавления по названию, удаление (используемый в операциях товар удалить нельзя — 409).
-  - `/test-data` («Тестовые данные», `TestDataPage.jsx`) — входные данные: списки поступлений, продаж и расходов, формы добавления поступления/продажи (расходы — вместе с продажей) и удаление строк. После любых изменений список перезагружается из `GET /api/test-data`.
+  - `/test-data` («Тестовые данные», `TestDataPage.jsx`) — входные данные: списки поступлений, продаж и расходов, формы добавления поступления/продажи (расходы — вместе с продажей), удаление строк и кнопка «Удалить все данные» (очищает все операции, товары остаются). После любых изменений список перезагружается из `GET /api/test-data`.
   - `/admin` редиректит на `/`; в навбаре ссылки «Аналитика», «Товары», «Тестовые данные».

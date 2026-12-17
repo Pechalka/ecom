@@ -112,6 +112,20 @@ const TestDataPage = () => {
     }
   };
 
+  const handleClearAll = async () => {
+    if (!window.confirm('Удалить все поступления, продажи и расходы? Товары останутся. Действие необратимо.')) return;
+    setActionError(null);
+    setSaving(true);
+    try {
+      await request('/api/test-data', { method: 'DELETE' });
+      reload();
+    } catch (err) {
+      setActionError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   if (loading && !data) {
     return (
       <section>
@@ -147,6 +161,16 @@ const TestDataPage = () => {
     <section>
       <h1 className="title">Тестовые данные</h1>
       <p className="subtitle">Входные данные прототипа: поступления, продажи, расходы</p>
+      <div className="buttons mb-4">
+        <button
+          className="button is-danger is-light"
+          type="button"
+          onClick={handleClearAll}
+          disabled={saving || (purchases.length === 0 && sales.length === 0 && expenses.length === 0)}
+        >
+          Удалить все данные
+        </button>
+      </div>
       {actionError ? <div className="notification is-danger is-light">{actionError}</div> : null}
       {loading ? <p className="has-text-grey">Обновление...</p> : null}
 
